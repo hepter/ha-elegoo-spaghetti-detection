@@ -32,10 +32,10 @@ actions:
             continue_on_error: true
           - action: "{{ notify_service }}"
             data:
-              title: "Pausing the print"
+              title: "Print failure confirmed"
               message: >
-                The failure persisted (confidence {{ confidence_percent }}%), so
-                the pause button was pressed. Check the printer before you resume.
+                The failure persisted (confidence {{ confidence_percent }}%).
+                Check that the printer has paused.
               data:
                 image: "{{ trigger.event.data.image_url }}"
     default:

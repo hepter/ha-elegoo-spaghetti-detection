@@ -31,7 +31,8 @@ and grows. A failure that stays below that level never becomes critical, so keep
 warning even if you pause automatically.
 
 When a print status sensor is configured, scheduled checks send each of the two once
-per active print window to avoid repeated pause/notify loops. Use
+per active print window to avoid repeated pause/notify loops. Without that sensor,
+each can repeat after the `Detected event cooldown`. Use
 `elegoo_spaghetti_detection_result` only when you intentionally want every
 detection result, including clear and warning checks.
 
@@ -39,7 +40,7 @@ These events are intentionally different:
 
 | Event | When it fires | Use for notifications/actions? |
 | --- | --- | --- |
-| `elegoo_spaghetti_detection_detected` | Only when a failure is detected and the active print window has not already emitted one detected event. | Yes. Use this for Pushbullet and mobile notifications, also with pause and stop buttons you press yourself. |
+| `elegoo_spaghetti_detection_detected` | When a failure is detected, once per active print window. Without a print status sensor, and for manual tests, once per cooldown. | Yes. Use this for Pushbullet and mobile notifications, also with pause and stop buttons you press yourself. |
 | `elegoo_spaghetti_detection_critical` | Once per active print window (without a print status sensor, once per cooldown), when the failure persists and grows to 1.75 times the failure threshold. It never fires for manual tests. | Yes. Use this to pause the printer automatically. |
 | `elegoo_spaghetti_detection_result` | Every completed detection check, including clear, warning, and repeated detected checks. | Usually no. Use it only for logging, dashboards, or advanced automations that implement their own throttling. |
 
