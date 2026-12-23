@@ -60,6 +60,21 @@ Some camera integrations expose stream-only entities or changed entity IDs after
 updates. Set `Direct snapshot URL` if the selected camera has no `entity_picture`
 attribute, or update the detector options after the camera entity ID changes.
 
+## Printer Camera Freezes Or Goes Unavailable
+
+Elegoo printers only serve a few video connections at the same time. Versions of
+the [Elegoo printer integration](https://github.com/danielcherubini/elegoo-homeassistant)
+before `2.12.1` never closed the video stream, so every snapshot could use up a
+connection until the printer was power-cycled
+([details](https://github.com/danielcherubini/elegoo-homeassistant/issues/399)).
+
+1. Update the Elegoo printer integration to `2.12.1` or newer.
+2. Power-cycle the printer once to release the stuck connections.
+3. Close other viewers you do not need, such as Elegoo Slicer or dashboards that
+   stay open.
+4. If it still freezes, raise `Detection interval` to `60` or `300`. Quick extra
+   checks only follow a snapshot above the failure threshold.
+
 ## Multiple Detectors
 
 Each config entry has a separate detector runtime and entity prefix. The Home
@@ -83,6 +98,11 @@ Only enable GPU when Docker has a working NVIDIA runtime. If you see CUDA driver
 errors, keep GPU disabled.
 
 ## Detection Looks Too Quiet
+
+Scheduled checks skip the first 5 minutes of a new print (`warming_up`) and
+average several snapshots before they report a failure. See
+[How a failure is scored](configuration.md#how-a-failure-is-scored) and lower
+`Quiet time at print start` or raise the sensitivity if needed.
 
 Open the ML server dashboard:
 

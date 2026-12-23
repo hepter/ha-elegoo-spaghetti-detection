@@ -29,6 +29,12 @@ cards:
       {% elif status == 'waiting_for_print' %}
       ## Waiting for print
       Scheduled checks are paused because the selected print status is not active.
+      {% elif status == 'warming_up' %}
+      ## Print is starting
+      Checks begin after the quiet time at the start of a print.
+      {% elif status == 'paused' %}
+      ## Paused
+      Scheduled detection is switched off.
       {% elif status == 'status_unavailable' %}
       ## Print status unavailable
       The selected print status entity is missing, unknown, or unavailable.

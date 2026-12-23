@@ -42,6 +42,8 @@ The dashboard examples render raw detector states as user-facing English labels:
 | `warning` | Warning |
 | `checking` | Checking |
 | `waiting_for_print` | Waiting for print |
+| `warming_up` | Print is starting |
+| `paused` | Paused |
 | `status_unavailable` | Print status unavailable |
 | `busy` | Busy |
 | `error` | Error |

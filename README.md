@@ -66,7 +66,9 @@ scheduled checks during homing or idle states where `print_status` can remain
 - Confidence, raw score, detection count, status, last run, next run, and last
   error sensors.
 - `binary_sensor.<prefix>_spaghetti_detected`.
-- Events for every result and for detected failures.
+- Averages several snapshots and skips the start of a print to avoid false alarms.
+- Events for every result, for detected failures, and for critical failures that
+  keep growing.
 - ML server web dashboard, JSON status, recent request logs, and image debug
   endpoint.
 - CPU-first ML startup by default to avoid CUDA timeout failures on systems
@@ -124,11 +126,11 @@ elegoo_spaghetti_detection_detected
 ```
 
 When a print status sensor is configured, scheduled detected events are emitted
-once per active print window. If the printer leaves the configured active states
-and later returns to an active state, a new detected failure can emit one new
-event.
+once per active print window. A new print or resuming a paused one starts a new
+window. A lost connection or a filament change does not.
 
-Use this event for notification, pause, and stop automations.
+Use this event for notifications. If the failure persists and keeps growing,
+`elegoo_spaghetti_detection_critical` follows; use it to pause the printer.
 
 `elegoo_spaghetti_detection_result` still fires for every completed check. Use
 that event for logging, dashboards, or advanced automations only; notification

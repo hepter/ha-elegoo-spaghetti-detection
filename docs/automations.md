@@ -19,7 +19,7 @@ Your entity IDs may differ if your printer/device name differs.
 
 - [Notify only](../examples/notify_only.yaml)
 - [Actionable mobile notification with pause/stop/resume](../examples/actionable_notification.yaml)
-- [Confidence-based pause/stop](../examples/smart_pause_stop_by_confidence.yaml)
+- [Warn first, pause when it is certain](../examples/warn_then_pause.yaml)
 - [Manual test notification](../examples/manual_test_notification.yaml)
 
 ## Event Data
@@ -30,11 +30,12 @@ sent once per active print window to avoid repeated pause/notify loops. Use
 `elegoo_spaghetti_detection_result` only when you intentionally want every
 detection result, including clear and warning checks.
 
-These two events are intentionally different:
+These events are intentionally different:
 
 | Event | When it fires | Use for notifications/actions? |
 | --- | --- | --- |
 | `elegoo_spaghetti_detection_detected` | Only when a failure is detected and the active print window has not already emitted one detected event. | Yes. Use this for Pushbullet, mobile notifications, pause, and stop automations. |
+| `elegoo_spaghetti_detection_critical` | Once per active print window (without a print status sensor, once per cooldown), when the failure persists and grows to 1.75 times the failure threshold. It never fires for manual tests. | Yes. Use this to pause the printer when `detected` should only warn you. |
 | `elegoo_spaghetti_detection_result` | Every completed detection check, including clear, warning, and repeated detected checks. | Usually no. Use it only for logging, dashboards, or advanced automations that implement their own throttling. |
 
 If an automation sends notifications from
@@ -54,6 +55,12 @@ trigger.event.data.printer_state
 trigger.event.data.status
 trigger.event.data.last_error
 ```
+
+For scheduled checks, `confidence` is the average over the last snapshots and
+`raw_score` the score of the latest one. When `detected` fires, `confidence` is
+therefore close to your failure threshold. Automations that waited for a high
+confidence such as `0.85` in the `detected` event should use the `critical` event
+instead.
 
 Confidence is a number between `0` and `1`. For notification text:
 
