@@ -7,8 +7,9 @@ printer camera is not used more often.
 
 - The video is created when the print status changes to `complete`, `stopped`,
   `idle`, or a similar state. A pause does not split it.
-- You find it in the media browser under `elegoo_spaghetti_detection/<detector>`, or
-  in the same folder of your media directory. Old videos are not deleted.
+- You find it in the media browser under `elegoo_spaghetti_detection/<detector>`. The
+  file is in the same folder of your media directory, by default
+  `/media/elegoo_spaghetti_detection/<detector>`. Old videos are not deleted.
 - Videos are up to 50 seconds long. Prints with fewer than 10 snapshots do not get
   one. The `Quiet time at print start` is missing in the video.
 - While printing, up to 1500 snapshots are kept in a hidden folder next to the

@@ -148,10 +148,11 @@ printing.
 
 ## Notifications Repeat Every Interval
 
-Notification, pause, and stop automations should trigger on:
+Trigger notifications on the first event and automatic pausing on the second one:
 
 ```text
 elegoo_spaghetti_detection_detected
+elegoo_spaghetti_detection_critical
 ```
 
 Do not use this event for normal notifications:
@@ -161,5 +162,5 @@ elegoo_spaghetti_detection_result
 ```
 
 The result event fires after every completed detection check, including repeated
-detected checks. The detected event is limited to one scheduled failure event
-per active print window when a print status sensor is configured.
+detected checks. The detected and critical events are each limited to one scheduled
+event per active print window when a print status sensor is configured.

@@ -25,15 +25,17 @@ actions:
           - condition: trigger
             id: pause
         sequence:
+          # The notification is sent even if this fails.
           - action: button.press
             target:
               entity_id: "{{ pause_button }}"
+            continue_on_error: true
           - action: "{{ notify_service }}"
             data:
-              title: "Print paused"
+              title: "Pausing the print"
               message: >
-                The failure persisted (confidence {{ confidence_percent }}%).
-                Check the printer before you resume.
+                The failure persisted (confidence {{ confidence_percent }}%), so
+                the pause button was pressed. Check the printer before you resume.
               data:
                 image: "{{ trigger.event.data.image_url }}"
     default:
