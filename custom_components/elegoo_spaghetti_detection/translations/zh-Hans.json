@@ -20,6 +20,7 @@
           "run_without_printing": "无打印状态时运行计划检测",
           "detection_interval": "检测间隔",
           "startup_grace_seconds": "打印开始时的静默时间",
+          "timelapse": "生成延时视频",
           "sensitivity": "灵敏度",
           "warning_threshold": "警告阈值",
           "failure_threshold": "失败阈值",
@@ -40,6 +41,7 @@
           "run_without_printing": "未选择打印状态传感器时，计划检测只会在启用此项后运行。测试按钮始终运行一次检查。",
           "detection_interval": "打印状态处于活动时，两次定时检测之间的秒数。如果某张快照的分数超过故障阈值，后续检测会每 10 秒进行一次，因此 60 或 300 这样较慢的间隔对打印机摄像头更友好。",
           "startup_grace_seconds": "新打印开始后跳过定时检测的秒数，因为清料线和空热床容易被误判。默认值为 300。设为 0 则从第一层开始检测。",
+          "timelapse": "打印结束后，将已检测的快照合成为视频。可在媒体浏览器的 elegoo_spaghetti_detection 下找到。需要打印状态传感器和 JPEG 快照。",
           "warning_threshold": "当灵敏度设置为 Custom thresholds 时使用。",
           "failure_threshold": "当灵敏度设置为 Custom thresholds 时使用。",
           "cooldown_seconds": "默认 900 秒。带打印状态传感器的计划检查在每个活动打印窗口只发出一个 detected 事件；result 事件仍会在每次检查时发出。"
@@ -79,6 +81,7 @@
           "run_without_printing": "无打印状态时运行计划检测",
           "detection_interval": "检测间隔",
           "startup_grace_seconds": "打印开始时的静默时间",
+          "timelapse": "生成延时视频",
           "sensitivity": "灵敏度",
           "warning_threshold": "警告阈值",
           "failure_threshold": "失败阈值",
@@ -98,6 +101,7 @@
           "run_without_printing": "未选择打印状态传感器时，计划检测只会在启用此项后运行。测试按钮始终运行一次检查。",
           "detection_interval": "打印状态处于活动时，两次定时检测之间的秒数。如果某张快照的分数超过故障阈值，后续检测会每 10 秒进行一次，因此 60 或 300 这样较慢的间隔对打印机摄像头更友好。",
           "startup_grace_seconds": "新打印开始后跳过定时检测的秒数，因为清料线和空热床容易被误判。默认值为 300。设为 0 则从第一层开始检测。",
+          "timelapse": "打印结束后，将已检测的快照合成为视频。可在媒体浏览器的 elegoo_spaghetti_detection 下找到。需要打印状态传感器和 JPEG 快照。",
           "warning_threshold": "当灵敏度设置为 Custom thresholds 时使用。",
           "failure_threshold": "当灵敏度设置为 Custom thresholds 时使用。",
           "cooldown_seconds": "默认 900 秒。带打印状态传感器的计划检查在每个活动打印窗口只发出一个 detected 事件；result 事件仍会在每次检查时发出。"

@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 import aiohttp
+from homeassistant.components.camera import async_get_image
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -50,6 +51,7 @@ from .const import (
     CONF_SENSITIVITY,
     CONF_SNAPSHOT_URL,
     CONF_STARTUP_GRACE_SECONDS,
+    CONF_TIMELAPSE,
     CONF_WARNING_THRESHOLD,
     CONFIRMATION_INTERVAL,
     DEFAULT_ACTIVE_PRINT_STATES,
@@ -74,6 +76,7 @@ from .const import (
     RUNTIME_ML_LOCK,
     SENSITIVITY_THRESHOLDS,
 )
+from .http import PictureStore, picture_type
 from .scoring import (
     CRITICAL_FACTOR,
     CRITICAL_SNAPSHOTS,
@@ -81,11 +84,15 @@ from .scoring import (
     CloserLook,
     SmoothedScore,
 )
+from .timelapse import TimelapseRecorder, get_recorder
 
 LOGGER = logging.getLogger(__name__)
 
 # A light that does not answer must not stop detection.
 LIGHT_TIMEOUT = 10
+MAX_PICTURE_BYTES = 20 * 1024 * 1024
+# How long the ML server reads the camera itself when Home Assistant cannot.
+DIRECT_CAMERA_TIME = timedelta(minutes=5)
 # A threshold of zero would match a picture without any failure.
 MIN_THRESHOLD = 0.01
 
@@ -147,6 +154,14 @@ class SpaghettiDetectorRuntime:
         self.detected_event_sent_for_active_period = False
         self.critical_event_sent_for_active_period = False
         self.last_critical: datetime | None = None
+
+        self.timelapse: TimelapseRecorder | None = None
+        if self.data.get(CONF_TIMELAPSE) and self.data.get(CONF_PRINT_STATUS_SENSOR):
+            self.timelapse = get_recorder(hass, self.detector_id)
+        self.pictures = PictureStore(hass, entry.entry_id)
+        self._warned_about_format = False
+        self._direct_camera_until: datetime | None = None
+        self._last_frame: datetime | None = None
 
         self._score = SmoothedScore()
         self._closer_look = CloserLook()
@@ -243,6 +258,15 @@ class SpaghettiDetectorRuntime:
 
     async def async_setup(self) -> None:
         """Start scheduled detection."""
+        if self.timelapse is not None:
+            state = self.hass.states.get(self.data[CONF_PRINT_STATUS_SENSOR])
+            if state and _normalize_state(state.state) in PRINT_ENDED_STATES:
+                # The print ended while Home Assistant was not running.
+                self._finish_timelapse()
+            else:
+                self.hass.async_create_background_task(
+                    self.timelapse.async_create_videos(), f"{DOMAIN} timelapse"
+                )
         interval = self.detection_interval
         self.next_run = self._next_interval = dt_util.utcnow() + interval
         self.unsubscribers.append(
@@ -413,6 +437,8 @@ class SpaghettiDetectorRuntime:
             if state is not None:
                 self._inactive_states.add(_normalize_state(state.state))
         self._inactive_states -= self.active_states
+        if _normalize_state(new_state.state) in PRINT_ENDED_STATES:
+            self._finish_timelapse()
         if _normalize_state(new_state.state) not in self.active_states:
             return
 
@@ -422,6 +448,17 @@ class SpaghettiDetectorRuntime:
         self.reset()
         self._quiet_until = None
         self._new_print = bool(inactive_states & PRINT_ENDED_STATES)
+        if self._new_print:
+            # Frames can be left over when the end of a print was missed.
+            self._finish_timelapse()
+
+    @callback
+    def _finish_timelapse(self) -> None:
+        """Create the video without holding anything up."""
+        if self.timelapse is not None:
+            self.hass.async_create_background_task(
+                self.timelapse.async_finish(), f"{DOMAIN} timelapse"
+            )
 
     def _is_printing(self) -> bool:
         """Return if the print status and its companion are active."""
@@ -598,7 +635,7 @@ class SpaghettiDetectorRuntime:
             if not manual and not self._should_run_scheduled():
                 return self._service_result()
 
-            image_url = self._build_image_url()
+            image_url = await self._async_image_url(manual)
             if not image_url:
                 self._set_error("camera_image_unavailable")
                 return self._service_result()
@@ -615,6 +652,14 @@ class SpaghettiDetectorRuntime:
             except (aiohttp.ClientError, TimeoutError, ValueError) as err:
                 # ValueError: the answer was not valid JSON.
                 self._set_error(_error_text(err))
+                if self.timelapse is not None:
+                    # Maybe the ML server cannot reach Home Assistant, or not the camera.
+                    # Try the other way next time.
+                    self._direct_camera_until = (
+                        dt_util.utcnow() + DIRECT_CAMERA_TIME
+                        if self.pictures.is_link(image_url)
+                        else None
+                    )
                 LOGGER.warning(
                     "Obico ML request failed for %s: %s",
                     self.detector_id,
@@ -780,6 +825,71 @@ class SpaghettiDetectorRuntime:
         except TimeoutError:
             LOGGER.warning("Light %s did not answer in time", light_entity)
 
+    async def _async_image_url(self, manual: bool) -> str | None:
+        """Return the URL the ML server fetches.
+
+        With a timelapse, Home Assistant takes the picture once and passes the same
+        one on, so the camera is not used twice. Detection must not depend on that:
+        some cameras can only be reached by the ML server.
+        """
+        now = dt_util.utcnow()
+        if self.timelapse is None or (
+            self._direct_camera_until is not None and now < self._direct_camera_until
+        ):
+            return self._build_image_url()
+        try:
+            picture = await self._async_take_picture()
+        except (HomeAssistantError, aiohttp.ClientError, TimeoutError) as err:
+            LOGGER.log(
+                logging.WARNING if self._direct_camera_until is None else logging.DEBUG,
+                "Could not take a picture for the timelapse of %s, the ML server reads "
+                "the camera itself for now: %s",
+                self.name,
+                _error_text(err),
+            )
+            self._direct_camera_until = now + DIRECT_CAMERA_TIME
+            return self._build_image_url()
+        content_type = picture_type(picture)
+        if content_type != "image/jpeg" and not self._warned_about_format:
+            self._warned_about_format = True
+            LOGGER.warning(
+                "The camera of %s does not return JPEG pictures, so there is no "
+                "timelapse",
+                self.name,
+            )
+        if content_type is None:
+            return self._build_image_url()
+        # Extra checks would slow the video down, so keep to the regular interval.
+        if (not manual and content_type == "image/jpeg" and self._is_printing()) and (
+            self._last_frame is None
+            or now - self._last_frame >= self.detection_interval * 0.9
+        ):
+            self._last_frame = now
+            self.timelapse.offer_frame(picture)
+        if self._direct_camera_until is not None:
+            LOGGER.info("The timelapse of %s continues", self.name)
+            self._direct_camera_until = None
+        path = self.pictures.add(picture)
+        return f"{self.data[CONF_HOME_ASSISTANT_HOST].rstrip('/')}{path}"
+
+    async def _async_take_picture(self) -> bytes:
+        """Read one picture from the snapshot URL or the camera."""
+        if snapshot_url := self.data.get(CONF_SNAPSHOT_URL):
+            async with async_get_clientsession(self.hass).get(
+                snapshot_url, timeout=aiohttp.ClientTimeout(total=20)
+            ) as response:
+                response.raise_for_status()
+                picture = bytearray()
+                async for chunk in response.content.iter_chunked(65536):
+                    picture.extend(chunk)
+                    if len(picture) > MAX_PICTURE_BYTES:
+                        raise HomeAssistantError("The snapshot is too large")
+                return bytes(picture)
+        image = await async_get_image(self.hass, self.data[CONF_CAMERA], timeout=20)
+        if len(image.content) > MAX_PICTURE_BYTES:
+            raise HomeAssistantError("The snapshot is too large")
+        return image.content
+
     def _build_image_url(self) -> str | None:
         """Build a snapshot URL for the configured camera."""
         if snapshot_url := self.data.get(CONF_SNAPSHOT_URL):
@@ -841,10 +951,12 @@ class SpaghettiDetectorRuntime:
 
     def _fire_detected_event(self, manual: bool) -> None:
         """Fire an event when spaghetti is detected."""
+        self.pictures.keep_latest()
         self.hass.bus.async_fire(EVENT_SPAGHETTI_DETECTED, self._event_data(manual))
 
     def _fire_critical_event(self) -> None:
         """Fire an event when a detected failure is certain enough to act on."""
+        self.pictures.keep_latest()
         self.hass.bus.async_fire(EVENT_SPAGHETTI_CRITICAL, self._event_data(False))
 
     def _service_result(self) -> dict[str, Any]:

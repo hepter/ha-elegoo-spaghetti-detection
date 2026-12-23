@@ -20,6 +20,7 @@
           "run_without_printing": "Print status के बिना scheduled detection चलाएं",
           "detection_interval": "पता लगाने का अंतराल",
           "startup_grace_seconds": "प्रिंट शुरू होने पर शांत समय",
+          "timelapse": "टाइमलैप्स वीडियो बनाएँ",
           "sensitivity": "Sensitivity",
           "warning_threshold": "Warning threshold",
           "failure_threshold": "Failure threshold",
@@ -40,6 +41,7 @@
           "run_without_printing": "अगर print status sensor selected नहीं है, scheduled detection केवल यह enabled होने पर चलता है। Test button हमेशा एक check चलाता है।",
           "detection_interval": "प्रिंट स्थिति सक्रिय रहने पर निर्धारित जाँचों के बीच के सेकंड। यदि कोई स्नैपशॉट विफलता सीमा से ऊपर हो तो अगली जाँचें हर 10 सेकंड में होती हैं, इसलिए 60 या 300 जैसा धीमा अंतराल प्रिंटर कैमरे पर कम भार डालता है।",
           "startup_grace_seconds": "नया प्रिंट शुरू होने के बाद जितने सेकंड तक निर्धारित जाँच छोड़ी जाती है, क्योंकि पर्ज लाइन और खाली बेड को गलत समझना आसान है। डिफ़ॉल्ट 300 है। पहली परत से जाँच के लिए 0 रखें।",
+          "timelapse": "प्रिंट समाप्त होने पर जाँचे गए स्नैपशॉट से वीडियो बनाता है। यह मीडिया ब्राउज़र में elegoo_spaghetti_detection के अंतर्गत मिलेगा। इसके लिए प्रिंट स्थिति सेंसर और JPEG स्नैपशॉट चाहिए।",
           "warning_threshold": "Sensitivity Custom thresholds होने पर इस्तेमाल होता है।",
           "failure_threshold": "Sensitivity Custom thresholds होने पर इस्तेमाल होता है।",
           "cooldown_seconds": "Default 900 seconds है। Print status sensor के साथ scheduled checks हर active print window में एक detected event emit करते हैं; result events हर check पर आते रहते हैं।"
@@ -79,6 +81,7 @@
           "run_without_printing": "Print status के बिना scheduled detection चलाएं",
           "detection_interval": "पता लगाने का अंतराल",
           "startup_grace_seconds": "प्रिंट शुरू होने पर शांत समय",
+          "timelapse": "टाइमलैप्स वीडियो बनाएँ",
           "sensitivity": "Sensitivity",
           "warning_threshold": "Warning threshold",
           "failure_threshold": "Failure threshold",
@@ -98,6 +101,7 @@
           "run_without_printing": "अगर print status sensor selected नहीं है, scheduled detection केवल यह enabled होने पर चलता है। Test button हमेशा एक check चलाता है।",
           "detection_interval": "प्रिंट स्थिति सक्रिय रहने पर निर्धारित जाँचों के बीच के सेकंड। यदि कोई स्नैपशॉट विफलता सीमा से ऊपर हो तो अगली जाँचें हर 10 सेकंड में होती हैं, इसलिए 60 या 300 जैसा धीमा अंतराल प्रिंटर कैमरे पर कम भार डालता है।",
           "startup_grace_seconds": "नया प्रिंट शुरू होने के बाद जितने सेकंड तक निर्धारित जाँच छोड़ी जाती है, क्योंकि पर्ज लाइन और खाली बेड को गलत समझना आसान है। डिफ़ॉल्ट 300 है। पहली परत से जाँच के लिए 0 रखें।",
+          "timelapse": "प्रिंट समाप्त होने पर जाँचे गए स्नैपशॉट से वीडियो बनाता है। यह मीडिया ब्राउज़र में elegoo_spaghetti_detection के अंतर्गत मिलेगा। इसके लिए प्रिंट स्थिति सेंसर और JPEG स्नैपशॉट चाहिए।",
           "warning_threshold": "Sensitivity Custom thresholds होने पर इस्तेमाल होता है।",
           "failure_threshold": "Sensitivity Custom thresholds होने पर इस्तेमाल होता है।",
           "cooldown_seconds": "Default 900 seconds है। Print status sensor के साथ scheduled checks हर active print window में एक detected event emit करते हैं; result events हर check पर आते रहते हैं।"

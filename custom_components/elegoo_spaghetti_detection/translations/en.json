@@ -20,6 +20,7 @@
           "run_without_printing": "Run scheduled detection without print status",
           "detection_interval": "Detection interval",
           "startup_grace_seconds": "Quiet time at print start",
+          "timelapse": "Create timelapse videos",
           "sensitivity": "Sensitivity",
           "warning_threshold": "Warning threshold",
           "failure_threshold": "Failure threshold",
@@ -40,6 +41,7 @@
           "run_without_printing": "If no print status sensor is selected, scheduled detection only runs when this is enabled. The Test button always runs one check.",
           "detection_interval": "Seconds between scheduled checks while the print status is active. When a snapshot is above the failure threshold, the next checks run every 10 seconds, so a slow interval such as 60 or 300 is easier on the printer camera.",
           "startup_grace_seconds": "Seconds to skip scheduled checks after a new print starts, because a purge line and an empty bed are easy to misread. Default is 300. Set 0 to check from the first layer on.",
+          "timelapse": "Turn the checked snapshots into a video when a print ends. You find it in the media browser under elegoo_spaghetti_detection. Needs a print status sensor and JPEG snapshots.",
           "warning_threshold": "Used when Sensitivity is set to Custom thresholds.",
           "failure_threshold": "Used when Sensitivity is set to Custom thresholds.",
           "cooldown_seconds": "Default is 900 seconds. Scheduled checks with a print status sensor emit one detected event per active print window; result events still fire for every check."
@@ -79,6 +81,7 @@
           "run_without_printing": "Run scheduled detection without print status",
           "detection_interval": "Detection interval",
           "startup_grace_seconds": "Quiet time at print start",
+          "timelapse": "Create timelapse videos",
           "sensitivity": "Sensitivity",
           "warning_threshold": "Warning threshold",
           "failure_threshold": "Failure threshold",
@@ -98,6 +101,7 @@
           "run_without_printing": "If no print status sensor is selected, scheduled detection only runs when this is enabled. The Test button always runs one check.",
           "detection_interval": "Seconds between scheduled checks while the print status is active. When a snapshot is above the failure threshold, the next checks run every 10 seconds, so a slow interval such as 60 or 300 is easier on the printer camera.",
           "startup_grace_seconds": "Seconds to skip scheduled checks after a new print starts, because a purge line and an empty bed are easy to misread. Default is 300. Set 0 to check from the first layer on.",
+          "timelapse": "Turn the checked snapshots into a video when a print ends. You find it in the media browser under elegoo_spaghetti_detection. Needs a print status sensor and JPEG snapshots.",
           "warning_threshold": "Used when Sensitivity is set to Custom thresholds.",
           "failure_threshold": "Used when Sensitivity is set to Custom thresholds.",
           "cooldown_seconds": "Default is 900 seconds. Scheduled checks with a print status sensor emit one detected event per active print window; result events still fire for every check."

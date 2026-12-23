@@ -33,6 +33,7 @@ from .const import (
     CONF_SENSITIVITY,
     CONF_SNAPSHOT_URL,
     CONF_STARTUP_GRACE_SECONDS,
+    CONF_TIMELAPSE,
     CONF_WARNING_THRESHOLD,
     DEFAULT_ACTIVE_PRINT_STATES,
     DEFAULT_COOLDOWN_SECONDS,
@@ -253,6 +254,12 @@ def _schema(
             unit_of_measurement="s",
         )
     )
+    data_schema[
+        vol.Required(
+            CONF_TIMELAPSE,
+            default=_default_value(defaults, CONF_TIMELAPSE, False),
+        )
+    ] = selector.BooleanSelector()
     data_schema[
         vol.Required(
             CONF_SENSITIVITY,

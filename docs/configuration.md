@@ -31,6 +31,7 @@ entry.
 | `Run scheduled detection without print status` | Keep off unless this detector is camera-only and has no print status entity. |
 | `Detection interval` | Seconds between scheduled checks while the print status is active. Default is `30`. When a snapshot is above the failure threshold, quick extra checks follow 10 seconds apart, so a slow interval such as `60` or `300` still confirms a failure within minutes and is easier on the printer camera. |
 | `Quiet time at print start` | Seconds without scheduled checks after a new print starts. Default is `300`. A purge line and an empty bed are easy to misread. Set `0` to check from the first layer on. Resuming a paused print, a filament change, or a lost connection never starts a new quiet time. |
+| `Create timelapse videos` | Off by default. Makes a [video](timelapse.md) of every print from the checked snapshots. |
 | `Sensitivity` | High, normal, low, or custom thresholds. |
 | `Warning/Failure threshold` | Used when sensitivity is `Custom thresholds`. |
 | `Detected event cooldown` | Minimum seconds between detected events. Default is `900` seconds. Scheduled checks with a print status sensor use the active print window limit instead, so this is mainly a fallback for camera-only setups and manual testing. |

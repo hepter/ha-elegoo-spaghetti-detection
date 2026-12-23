@@ -20,6 +20,7 @@
           "run_without_printing": "Baski durumu olmadan zamanlanmis algilama calistir",
           "detection_interval": "Algılama aralığı",
           "startup_grace_seconds": "Baskı başlangıcında bekleme",
+          "timelapse": "Timelapse videosu oluştur",
           "sensitivity": "Hassasiyet",
           "warning_threshold": "Uyari esigi",
           "failure_threshold": "Hata esigi",
@@ -40,6 +41,7 @@
           "run_without_printing": "Baski durum sensoru secilmediyse zamanlanmis algilama yalnizca bu ayar acikken calisir. Test butonu her zaman tek kontrol calistirir.",
           "detection_interval": "Baskı durumu aktifken zamanlanmış kontroller arasındaki süre (saniye). Bir karenin skoru arıza eşiğini aşarsa sonraki kontroller 10 saniyede bir yapılır; bu yüzden 60 veya 300 gibi seyrek bir aralık yazıcı kamerasını daha az yorar.",
           "startup_grace_seconds": "Yeni baskı başladıktan sonra zamanlanmış kontrollerin atlanacağı süre (saniye). Temizleme çizgisi ve boş tabla kolayca yanlış algılanır. Varsayılan 300. İlk katmandan itibaren kontrol için 0 yazın.",
+          "timelapse": "Baskı bitince kontrol edilen kareleri videoya dönüştürür. Videoyu medya tarayıcısında elegoo_spaghetti_detection altında bulabilirsiniz. Baskı durumu sensörü ve JPEG kareler gerekir.",
           "warning_threshold": "Hassasiyet Custom thresholds oldugunda kullanilir.",
           "failure_threshold": "Hassasiyet Custom thresholds oldugunda kullanilir.",
           "cooldown_seconds": "Varsayilan 900 saniyedir. Baski durum sensoru olan zamanlanmis kontroller aktif baski penceresi basina bir detected event uretir; result event'leri her kontrolde gelmeye devam eder."
@@ -79,6 +81,7 @@
           "run_without_printing": "Baski durumu olmadan zamanlanmis algilama calistir",
           "detection_interval": "Algılama aralığı",
           "startup_grace_seconds": "Baskı başlangıcında bekleme",
+          "timelapse": "Timelapse videosu oluştur",
           "sensitivity": "Hassasiyet",
           "warning_threshold": "Uyari esigi",
           "failure_threshold": "Hata esigi",
@@ -98,6 +101,7 @@
           "run_without_printing": "Baski durum sensoru secilmediyse zamanlanmis algilama yalnizca bu ayar acikken calisir. Test butonu her zaman tek kontrol calistirir.",
           "detection_interval": "Baskı durumu aktifken zamanlanmış kontroller arasındaki süre (saniye). Bir karenin skoru arıza eşiğini aşarsa sonraki kontroller 10 saniyede bir yapılır; bu yüzden 60 veya 300 gibi seyrek bir aralık yazıcı kamerasını daha az yorar.",
           "startup_grace_seconds": "Yeni baskı başladıktan sonra zamanlanmış kontrollerin atlanacağı süre (saniye). Temizleme çizgisi ve boş tabla kolayca yanlış algılanır. Varsayılan 300. İlk katmandan itibaren kontrol için 0 yazın.",
+          "timelapse": "Baskı bitince kontrol edilen kareleri videoya dönüştürür. Videoyu medya tarayıcısında elegoo_spaghetti_detection altında bulabilirsiniz. Baskı durumu sensörü ve JPEG kareler gerekir.",
           "warning_threshold": "Hassasiyet Custom thresholds oldugunda kullanilir.",
           "failure_threshold": "Hassasiyet Custom thresholds oldugunda kullanilir.",
           "cooldown_seconds": "Varsayilan 900 saniyedir. Baski durum sensoru olan zamanlanmis kontroller aktif baski penceresi basina bir detected event uretir; result event'leri her kontrolde gelmeye devam eder."
