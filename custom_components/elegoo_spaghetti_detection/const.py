@@ -25,6 +25,7 @@ CONF_LIGHT_CONTROL_MODE = "light_control_mode"
 CONF_LIGHT_SETTLE_SECONDS = "light_settle_seconds"
 CONF_DETECTION_INTERVAL = "detection_interval"
 CONF_RUN_WITHOUT_PRINTING = "run_without_printing"
+CONF_STARTUP_GRACE_SECONDS = "startup_grace_seconds"
 CONF_ENABLED = "scheduled_detection_enabled"
 CONF_FAILURE_THRESHOLD = "failure_threshold"
 CONF_WARNING_THRESHOLD = "warning_threshold"
@@ -41,13 +42,56 @@ DEFAULT_HOME_ASSISTANT_HOST = "http://homeassistant.local:8123"
 DEFAULT_OBICO_HOST = "http://192.168.1.123:3333"
 DEFAULT_OBICO_AUTH_TOKEN = "obico_api_secret"
 DEFAULT_ACTIVE_PRINT_STATES = "printing"
-DEFAULT_DETECTION_INTERVAL = 10
+DEFAULT_DETECTION_INTERVAL = 30
+DEFAULT_STARTUP_GRACE_SECONDS = 300
 DEFAULT_COOLDOWN_SECONDS = 900
 DEFAULT_FAILURE_THRESHOLD = 0.50
 DEFAULT_WARNING_THRESHOLD = 0.30
 DEFAULT_SENSITIVITY = "normal"
 DEFAULT_LIGHT_CONTROL_MODE = "restore"
 DEFAULT_LIGHT_SETTLE_SECONDS = 3
+
+# A snapshot above the failure threshold is followed by quick extra checks, so the
+# regular interval can stay slow and easy on the printer camera. The checks end when
+# the picture is fine again, and pause for a while when it stays undecided.
+CONFIRMATION_INTERVAL = 10
+MAX_CONFIRMATIONS = 30
+# Including failed ones, so an unstable camera is not asked too often.
+MAX_CONFIRMATION_REQUESTS = 45
+CONFIRMATION_PAUSE = 300
+CLEAR_SNAPSHOTS = 3
+MAX_ERROR_DELAY = 300
+
+# Print states that end a print. The next active state is a new print.
+PRINT_ENDED_STATES = frozenset(
+    {
+        "cancelled",
+        "canceled",
+        "complete",
+        "completed",
+        "finished",
+        "idle",
+        "off",
+        "operational",
+        "ready",
+        "standby",
+        "stopped",
+    }
+)
+# Short interruptions of a running print, not a reason to start over.
+PRINT_INTERRUPTED_STATES = frozenset(
+    {
+        "auto_feeding",
+        "filament_unload_abnormal",
+        "filament_unload_paused",
+        "filament_unloading",
+        "loading",
+        "loading_unloading",
+        "unavailable",
+        "unknown",
+        "unrecognized",
+    }
+)
 
 LIGHT_CONTROL_OFF = "off"
 LIGHT_CONTROL_LEAVE_ON = "leave_on"
@@ -72,6 +116,7 @@ SENSITIVITY_THRESHOLDS = {
 
 EVENT_DETECTION_RESULT = f"{DOMAIN}_result"
 EVENT_SPAGHETTI_DETECTED = f"{DOMAIN}_detected"
+EVENT_SPAGHETTI_CRITICAL = f"{DOMAIN}_critical"
 
 SERVICE_PREDICT = "predict"
 SERVICE_RUN_DETECTION = "run_detection"

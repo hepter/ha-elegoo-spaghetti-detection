@@ -1,0 +1,47 @@
+alias: Elegoo Spaghetti - Warn Then Pause
+description: Warn about a possible failure and pause only when it persists.
+mode: queued
+
+triggers:
+  - trigger: event
+    id: warn
+    event_type: elegoo_spaghetti_detection_detected
+    event_data:
+      detector: elegoo_spaghetti_detection
+  - trigger: event
+    id: pause
+    event_type: elegoo_spaghetti_detection_critical
+    event_data:
+      detector: elegoo_spaghetti_detection
+
+variables:
+  notify_service: notify.mobile_app_your_phone
+  pause_button: button.elegoo_centauri_carbon2_pause_print
+  confidence_percent: "{{ (trigger.event.data.confidence | float(0) * 100) | round(1) }}"
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: pause
+        sequence:
+          - action: button.press
+            target:
+              entity_id: "{{ pause_button }}"
+          - action: "{{ notify_service }}"
+            data:
+              title: "Print paused"
+              message: >
+                The failure persisted (confidence {{ confidence_percent }}%).
+                Check the printer before you resume.
+              data:
+                image: "{{ trigger.event.data.image_url }}"
+    default:
+      - action: "{{ notify_service }}"
+        data:
+          title: "Possible print failure"
+          message: >
+            Confidence {{ confidence_percent }}%. The printer is paused
+            automatically if this persists.
+          data:
+            image: "{{ trigger.event.data.image_url }}"

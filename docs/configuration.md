@@ -29,10 +29,41 @@ entry.
 | `Light control` | `Do not control light`, `Turn on before detection and leave on`, or `Restore previous state after detection`. Restore mode only turns the light off again when it was off before this detection cycle. |
 | `Light settle delay` | Seconds to wait after the integration turns on an off light before taking the snapshot. Default is `3`; useful for camera exposure/focus. |
 | `Run scheduled detection without print status` | Keep off unless this detector is camera-only and has no print status entity. |
-| `Detection interval` | Seconds between scheduled checks while the print status is active. Examples: `600` for 10 minutes, `900` for 15 minutes. |
+| `Detection interval` | Seconds between scheduled checks while the print status is active. Default is `30`. When a snapshot is above the failure threshold, quick extra checks follow 10 seconds apart, so a slow interval such as `60` or `300` still confirms a failure within minutes and is easier on the printer camera. |
+| `Quiet time at print start` | Seconds without scheduled checks after a new print starts. Default is `300`. A purge line and an empty bed are easy to misread. Set `0` to check from the first layer on. Resuming a paused print, a filament change, or a lost connection never starts a new quiet time. |
 | `Sensitivity` | High, normal, low, or custom thresholds. |
 | `Warning/Failure threshold` | Used when sensitivity is `Custom thresholds`. |
 | `Detected event cooldown` | Minimum seconds between detected events. Default is `900` seconds. Scheduled checks with a print status sensor use the active print window limit instead, so this is mainly a fallback for camera-only setups and manual testing. |
+
+## How A Failure Is Scored
+
+One suspicious box is weak evidence: lighting, a purge line, or a busy background
+can each produce one. Scheduled checks therefore never trust a single snapshot.
+Following [Obico's guidance](https://github.com/TheSpaghettiDetective/obico-server/tree/release/ml_api#what-the-scores-mean-and-when-to-alert),
+`confidence` is a weighted average over about the last 12 snapshots, and that
+average is compared with the warning and failure thresholds.
+
+- `raw_score` is the score of the latest snapshot alone.
+- `detected` also needs at least two of the last 12 snapshots above the failure
+  threshold, and `critical` at least three. One bad picture is never enough, not even
+  on a busy background. Three snapshots in a row below the warning threshold start the
+  count again.
+- Once a snapshot is above the failure threshold, clear spaghetti is reported
+  within half a minute. A small failure takes one to five minutes, the longest when
+  it stays just at the threshold.
+- The quick extra checks end after three clear snapshots or the critical event. If
+  the picture stays undecided they pause after 30 snapshots or 45 requests, for about
+  5 minutes. After the `detected` event they end after three snapshots below the
+  critical level.
+- When the average reaches 1.75 times the failure threshold, the integration also
+  fires `elegoo_spaghetti_detection_critical`. Use it to pause the printer. With low
+  sensitivity this needs more than one large box.
+- The `Test Spaghetti Detection` button and `run_detection` with `force: true`
+  judge the current picture on its own and do not affect the average.
+- After repeated camera or ML server errors, checks slow down to at most one every
+  5 minutes and return to normal after the first success.
+
+Upgrading from 1.0? See [what changes for existing setups](upgrading.md).
 
 ## Print-State Guarding
 
@@ -69,10 +100,10 @@ This protects against printer/integration states where `print_status` remains
 ## Repeated Notification Guarding
 
 When a `Print status sensor` is selected, scheduled detection emits at most one
-`elegoo_spaghetti_detection_detected` event while the printer remains in one of
-the configured `Active print states`. If the selected status sensor or the
-automatic `current_status` guard leaves the active states and later returns to
-an active state, a new failure can emit one new detected event.
+`elegoo_spaghetti_detection_detected` and one
+`elegoo_spaghetti_detection_critical` event per print. A new print or resuming a
+paused one allows new events. A lost connection, a filament change, or a change of
+only the automatic `current_status` guard does not.
 
 This is separate from the fallback guard above. The fallback guard decides
 whether scheduled detection should run. The repeated-notification guard decides

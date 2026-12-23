@@ -6,14 +6,17 @@ import asyncio
 from collections.abc import Callable
 from datetime import datetime, timedelta
 import logging
+from math import ceil
+import re
 from typing import Any
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import (
+    async_call_later,
     async_track_state_change_event,
     async_track_time_interval,
 )
@@ -46,7 +49,9 @@ from .const import (
     CONF_RUN_WITHOUT_PRINTING,
     CONF_SENSITIVITY,
     CONF_SNAPSHOT_URL,
+    CONF_STARTUP_GRACE_SECONDS,
     CONF_WARNING_THRESHOLD,
+    CONFIRMATION_INTERVAL,
     DEFAULT_ACTIVE_PRINT_STATES,
     DEFAULT_COOLDOWN_SECONDS,
     DEFAULT_DETECTION_INTERVAL,
@@ -54,21 +59,35 @@ from .const import (
     DEFAULT_LIGHT_CONTROL_MODE,
     DEFAULT_LIGHT_SETTLE_SECONDS,
     DEFAULT_SENSITIVITY,
+    DEFAULT_STARTUP_GRACE_SECONDS,
     DEFAULT_WARNING_THRESHOLD,
     DOMAIN,
     EVENT_DETECTION_RESULT,
+    EVENT_SPAGHETTI_CRITICAL,
     EVENT_SPAGHETTI_DETECTED,
     LIGHT_CONTROL_LEAVE_ON,
     LIGHT_CONTROL_OFF,
     LIGHT_CONTROL_RESTORE,
+    MAX_ERROR_DELAY,
+    PRINT_ENDED_STATES,
+    PRINT_INTERRUPTED_STATES,
     RUNTIME_ML_LOCK,
     SENSITIVITY_THRESHOLDS,
+)
+from .scoring import (
+    CRITICAL_FACTOR,
+    CRITICAL_SNAPSHOTS,
+    DETECTED_SNAPSHOTS,
+    CloserLook,
+    SmoothedScore,
 )
 
 LOGGER = logging.getLogger(__name__)
 
 # A light that does not answer must not stop detection.
 LIGHT_TIMEOUT = 10
+# A threshold of zero would match a picture without any failure.
+MIN_THRESHOLD = 0.01
 
 
 def _parse_states(value: str | None) -> set[str]:
@@ -84,7 +103,7 @@ def _normalize_state(value: Any) -> str:
 
 
 def _score_detections(result: dict[str, Any]) -> tuple[float, int]:
-    """Return a simple confidence score from the Obico detection payload."""
+    """Return the summed box confidences and the number of boxes."""
     score = 0.0
     detections = result.get("detections") or []
     for detection in detections:
@@ -92,7 +111,7 @@ def _score_detections(result: dict[str, Any]) -> tuple[float, int]:
             score += float(detection[1])
         except (TypeError, ValueError, IndexError):
             continue
-    return min(1.0, max(0.0, score)), len(detections)
+    return max(0.0, score), len(detections)
 
 
 class SpaghettiDetectorRuntime:
@@ -126,6 +145,19 @@ class SpaghettiDetectorRuntime:
         self.last_result: dict[str, Any] = {"detections": []}
         self.lifetime_frames = 0
         self.detected_event_sent_for_active_period = False
+        self.critical_event_sent_for_active_period = False
+        self.last_critical: datetime | None = None
+
+        self._score = SmoothedScore()
+        self._closer_look = CloserLook()
+        self._cancel_confirmation: CALLBACK_TYPE | None = None
+        self._errors_in_a_row = 0
+        self._retry_at: datetime | None = None
+        self._next_interval = dt_util.utcnow() + self.detection_interval
+        self._last_request: datetime | None = None
+        self._new_print = False
+        self._quiet_until: datetime | None = None
+        self._inactive_states: set[str] = set()
 
     @property
     def active_states(self) -> set[str]:
@@ -142,7 +174,9 @@ class SpaghettiDetectorRuntime:
         )
         if sensitivity != "custom":
             return float(default_warning)
-        return float(self.data.get(CONF_WARNING_THRESHOLD, default_warning))
+        return max(
+            MIN_THRESHOLD, float(self.data.get(CONF_WARNING_THRESHOLD, default_warning))
+        )
 
     @property
     def failure_threshold(self) -> float:
@@ -154,7 +188,9 @@ class SpaghettiDetectorRuntime:
         )
         if sensitivity != "custom":
             return float(default_failure)
-        return float(self.data.get(CONF_FAILURE_THRESHOLD, default_failure))
+        return max(
+            MIN_THRESHOLD, float(self.data.get(CONF_FAILURE_THRESHOLD, default_failure))
+        )
 
     @property
     def cooldown(self) -> timedelta:
@@ -169,6 +205,15 @@ class SpaghettiDetectorRuntime:
         return timedelta(
             seconds=int(
                 self.data.get(CONF_DETECTION_INTERVAL, DEFAULT_DETECTION_INTERVAL)
+            )
+        )
+
+    @property
+    def startup_grace(self) -> timedelta:
+        """Return how long the start of a print is left unchecked."""
+        return timedelta(
+            seconds=int(
+                self.data.get(CONF_STARTUP_GRACE_SECONDS, DEFAULT_STARTUP_GRACE_SECONDS)
             )
         )
 
@@ -199,7 +244,7 @@ class SpaghettiDetectorRuntime:
     async def async_setup(self) -> None:
         """Start scheduled detection."""
         interval = self.detection_interval
-        self.next_run = dt_util.utcnow() + interval
+        self.next_run = self._next_interval = dt_util.utcnow() + interval
         self.unsubscribers.append(
             async_track_time_interval(
                 self.hass,
@@ -222,6 +267,7 @@ class SpaghettiDetectorRuntime:
 
     async def async_unload(self) -> None:
         """Stop scheduled detection."""
+        self._stop_confirmations()
         self._cancel_scheduled_run()
         for unsubscribe in self.unsubscribers:
             unsubscribe()
@@ -247,27 +293,145 @@ class SpaghettiDetectorRuntime:
 
     async def _async_interval_update(self, now: datetime) -> None:
         """Run detection on interval if the target is active."""
-        self.next_run = now + self.detection_interval
+        self._next_interval = now + self.detection_interval
+        if self._cancel_confirmation is not None:
+            # A quick extra check comes first.
+            return
+        self.next_run = self._next_regular_run()
         self._notify_listeners()
+        blocked_until = self._blocked_until()
+        if self.running or (blocked_until is not None and now < blocked_until):
+            return
         if self._should_run_scheduled():
             await self.async_run_detection(manual=False)
 
+    def _blocked_until(self) -> datetime | None:
+        """Return until when regular checks are skipped.
+
+        That is after repeated errors, or when a quick extra check was just made.
+        """
+        gap = timedelta(seconds=CONFIRMATION_INTERVAL)
+        blocks = [self._retry_at] if self._retry_at is not None else []
+        if self._last_request is not None and self.detection_interval > gap:
+            blocks.append(self._last_request + gap)
+        return max(blocks, default=None)
+
+    def _next_regular_run(self) -> datetime:
+        """Return the next interval that is not skipped."""
+        run = self._next_interval
+        blocked_until = self._blocked_until()
+        if blocked_until is not None and run < blocked_until:
+            run += self.detection_interval * ceil(
+                (blocked_until - run) / self.detection_interval
+            )
+        return run
+
+    async def _async_confirm(self, now: datetime) -> None:
+        """Take a closer look after a suspicious snapshot."""
+        self._cancel_confirmation = None
+        self.next_run = self._next_regular_run()
+        frames = self.lifetime_frames
+        if not self.running:
+            await self.async_run_detection(manual=False)
+        if self.lifetime_frames == frames:
+            # An error or a lost connection must not end the closer look.
+            self._schedule_confirmation()
+
+    @callback
+    def _plan_confirmations(self, frame_score: float, started_over: bool) -> None:
+        """Decide whether a snapshot needs a closer look.
+
+        Once the failure is reported, only a picture at the critical level does.
+        """
+        suspicious_level = self.failure_threshold
+        clear_level = self.warning_threshold
+        if not self._can_fire_detected_event(manual=False):
+            suspicious_level *= CRITICAL_FACTOR
+            clear_level = suspicious_level
+        self._closer_look.add(
+            suspicious=frame_score >= suspicious_level,
+            clear=frame_score < clear_level,
+            started_over=started_over,
+            now=dt_util.utcnow(),
+        )
+        self.next_run = self._next_regular_run()
+        self._schedule_confirmation()
+
+    @callback
+    def _schedule_confirmation(self) -> None:
+        """Check again soon instead of waiting for a long interval."""
+        if (
+            self._cancel_confirmation is not None
+            or not self._closer_look.wants_check(dt_util.utcnow())
+            or not self._can_fire_critical_event()
+            or self.detection_interval.total_seconds() <= CONFIRMATION_INTERVAL
+            # Continues with the next status change.
+            or (self.data.get(CONF_PRINT_STATUS_SENSOR) and not self._is_printing())
+        ):
+            return
+        delay = float(CONFIRMATION_INTERVAL)
+        if self._retry_at is not None:
+            delay = max(delay, (self._retry_at - dt_util.utcnow()).total_seconds())
+        self.next_run = dt_util.utcnow() + timedelta(seconds=delay)
+        self._cancel_confirmation = async_call_later(
+            self.hass, delay, self._async_confirm
+        )
+
+    @callback
+    def _stop_confirmations(self) -> None:
+        """Cancel a pending extra check."""
+        self._closer_look.reset()
+        if self._cancel_confirmation is not None:
+            self._cancel_confirmation()
+            self._cancel_confirmation = None
+            self.next_run = self._next_regular_run()
+
     @callback
     def _async_status_changed(self, event) -> None:
-        """Reset state when a new print starts."""
-        old_state = event.data.get("old_state")
-        new_state = event.data.get("new_state")
+        """Reset state when a print starts or resumes.
+
+        Losing the connection or changing filament in the middle of a print keeps
+        the evidence. Only a print that follows an ended one gets the quiet time,
+        so detection is never held back while a print is already running. The
+        companion status only delays the quiet time until the machine is ready.
+        """
+        if event.data["entity_id"] == self.data.get(CONF_PRINT_STATUS_SENSOR):
+            self._track_print(event.data.get("old_state"), event.data.get("new_state"))
+        if self._new_print and self._is_printing():
+            self._new_print = False
+            self._quiet_until = dt_util.utcnow() + self.startup_grace
+        if not self.running:
+            self._schedule_confirmation()
+            self._notify_listeners()
+
+    @callback
+    def _track_print(self, old_state: State | None, new_state: State | None) -> None:
+        """Find out whether a print started, resumed or was only interrupted."""
         if new_state is None:
             return
-        was_active = (
-            old_state is not None
-            and _normalize_state(old_state.state) in self.active_states
-        )
-        is_active = _normalize_state(new_state.state) in self.active_states
-        if was_active and not is_active:
-            self.detected_event_sent_for_active_period = False
-        if is_active and not was_active:
-            self.reset()
+        for state in (old_state, new_state):
+            if state is not None:
+                self._inactive_states.add(_normalize_state(state.state))
+        self._inactive_states -= self.active_states
+        if _normalize_state(new_state.state) not in self.active_states:
+            return
+
+        inactive_states, self._inactive_states = self._inactive_states, set()
+        if inactive_states <= PRINT_INTERRUPTED_STATES:
+            return
+        self.reset()
+        self._quiet_until = None
+        self._new_print = bool(inactive_states & PRINT_ENDED_STATES)
+
+    def _is_printing(self) -> bool:
+        """Return if the print status and its companion are active."""
+        status_entity = self.data[CONF_PRINT_STATUS_SENSOR]
+        status = self.hass.states.get(status_entity)
+        if status is None or _normalize_state(status.state) not in self.active_states:
+            return False
+        guard_entity = self._inferred_guard_entity(status_entity)
+        guard = self.hass.states.get(guard_entity) if guard_entity else None
+        return guard is None or _normalize_state(guard.state) in self.active_states
 
     def _should_run_scheduled(self) -> bool:
         """Return if scheduled detection should run."""
@@ -305,6 +469,13 @@ class SpaghettiDetectorRuntime:
                 self.status = "waiting_for_print"
             self._notify_listeners()
             return False
+
+        if self._quiet_until is not None:
+            if dt_util.utcnow() < self._quiet_until:
+                self.status = "warming_up"
+                self._notify_listeners()
+                return False
+            self._quiet_until = None
 
         self._notify_listeners()
         return True
@@ -349,6 +520,12 @@ class SpaghettiDetectorRuntime:
         self.last_result = {"detections": []}
         self.lifetime_frames = 0
         self.detected_event_sent_for_active_period = False
+        self.critical_event_sent_for_active_period = False
+        self.last_critical = None
+        self._score.reset()
+        self._stop_confirmations()
+        # A picture of the previous print must not count for the next one.
+        self._cancel_scheduled_run()
         self._notify_listeners()
 
     def set_enabled(self, enabled: bool) -> None:
@@ -361,6 +538,7 @@ class SpaghettiDetectorRuntime:
         )
         if not enabled:
             self._cancel_scheduled_run()
+            self._stop_confirmations()
             self.status = "paused"
         elif self.status == "paused":
             self.status = "idle"
@@ -381,7 +559,10 @@ class SpaghettiDetectorRuntime:
             return self._service_result()
 
         if manual:
-            return await self._async_detect(manual=True)
+            result = await self._async_detect(manual=True)
+            # A status change during the test could not continue the quick checks.
+            self._schedule_confirmation()
+            return result
 
         if not self._should_run_scheduled():
             return self._service_result()
@@ -427,21 +608,50 @@ class SpaghettiDetectorRuntime:
             try:
                 ml_lock = self.hass.data[DOMAIN][RUNTIME_ML_LOCK]
                 async with ml_lock:
+                    if not manual:
+                        self._last_request = dt_util.utcnow()
+                        self._closer_look.count_request()
                     result = await self._async_predict(image_url)
-            except (aiohttp.ClientError, TimeoutError) as err:
-                self._set_error(str(err))
+            except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+                # ValueError: the answer was not valid JSON.
+                self._set_error(_error_text(err))
                 LOGGER.warning(
                     "Obico ML request failed for %s: %s",
                     self.detector_id,
-                    err,
+                    self.last_error,
                 )
                 return self._service_result()
 
+            if not manual and not self._should_run_scheduled():
+                # The print ended or lost its status while the picture was checked.
+                return self._service_result()
+
             self.last_result = result
-            self.raw_score, self.detection_count = _score_detections(result)
-            self.confidence = self.raw_score
-            self.warning = self.confidence >= self.warning_threshold
-            self.detected = self.confidence >= self.failure_threshold
+            self._errors_in_a_row = 0
+            self._retry_at = None
+            frame_score, self.detection_count = _score_detections(result)
+            self.raw_score = min(1.0, frame_score)
+            started_over = False
+            if manual:
+                # A manual test judges the current picture on its own.
+                score = self.raw_score
+            else:
+                started_over = self._score.add(
+                    frame_score,
+                    warning_threshold=self.warning_threshold,
+                    failure_threshold=self.failure_threshold,
+                    now=dt_util.utcnow(),
+                )
+                score = self._score.value
+            self.confidence = min(1.0, score)
+            if manual:
+                self.warning = score >= self.warning_threshold
+                self.detected = score >= self.failure_threshold
+            else:
+                self.warning = self._score.reaches(self.warning_threshold)
+                self.detected = self._score.reaches(
+                    self.failure_threshold, DETECTED_SNAPSHOTS
+                )
             self.status = (
                 "detected" if self.detected else "warning" if self.warning else "clear"
             )
@@ -453,13 +663,25 @@ class SpaghettiDetectorRuntime:
                 if not manual and self.data.get(CONF_PRINT_STATUS_SENSOR):
                     self.detected_event_sent_for_active_period = True
                 self._fire_detected_event(manual)
+            if not manual:
+                if (
+                    self._score.reaches(
+                        self.failure_threshold * CRITICAL_FACTOR, CRITICAL_SNAPSHOTS
+                    )
+                    and self._can_fire_critical_event()
+                ):
+                    self.last_critical = dt_util.utcnow()
+                    self.critical_event_sent_for_active_period = True
+                    self._fire_critical_event()
+                self._plan_confirmations(frame_score, started_over)
 
             self._notify_listeners()
             return self._service_result()
         finally:
             try:
                 if restore_light is not None:
-                    await self._async_restore_light(restore_light)
+                    # Also when it still looks off: a slow light may turn on late.
+                    await asyncio.wait({self._start_light_turn_off(restore_light)})
             finally:
                 self.running = False
                 if not self.enabled:
@@ -529,18 +751,11 @@ class SpaghettiDetectorRuntime:
         except TimeoutError:
             LOGGER.warning("Light %s did not answer in time", light_entity)
         except asyncio.CancelledError:
-            # The light may still be turning on, so do not trust its state here.
             if restore_light is not None:
                 self._start_light_turn_off(restore_light)
             raise
 
         return restore_light
-
-    async def _async_restore_light(self, light_entity: str) -> None:
-        """Restore a light that the detector temporarily turned on."""
-        state = self.hass.states.get(light_entity)
-        if state is None or _normalize_state(state.state) != "off":
-            await asyncio.wait({self._start_light_turn_off(light_entity)})
 
     @callback
     def _start_light_turn_off(self, light_entity: str) -> asyncio.Task[None]:
@@ -591,6 +806,15 @@ class SpaghettiDetectorRuntime:
             return not self.detected_event_sent_for_active_period
         return self._cooldown_elapsed()
 
+    def _can_fire_critical_event(self) -> bool:
+        """Return whether the critical event should be emitted."""
+        if self.data.get(CONF_PRINT_STATUS_SENSOR):
+            return not self.critical_event_sent_for_active_period
+        return (
+            self.last_critical is None
+            or dt_util.utcnow() - self.last_critical >= self.cooldown
+        )
+
     def _event_data(self, manual: bool) -> dict[str, Any]:
         """Return event payload."""
         return {
@@ -619,6 +843,10 @@ class SpaghettiDetectorRuntime:
         """Fire an event when spaghetti is detected."""
         self.hass.bus.async_fire(EVENT_SPAGHETTI_DETECTED, self._event_data(manual))
 
+    def _fire_critical_event(self) -> None:
+        """Fire an event when a detected failure is certain enough to act on."""
+        self.hass.bus.async_fire(EVENT_SPAGHETTI_CRITICAL, self._event_data(False))
+
     def _service_result(self) -> dict[str, Any]:
         """Return service response payload."""
         return {
@@ -634,15 +862,35 @@ class SpaghettiDetectorRuntime:
         }
 
     def _set_error(self, error: str) -> None:
-        """Set a runtime error and notify listeners."""
+        """Set a runtime error, slow down after repeated ones and notify listeners."""
+        self._errors_in_a_row += 1
+        if self._errors_in_a_row > 1:
+            delay = min(
+                MAX_ERROR_DELAY,
+                CONFIRMATION_INTERVAL * 2 ** min(self._errors_in_a_row - 1, 10),
+            )
+            self._retry_at = dt_util.utcnow() + timedelta(seconds=delay)
+            self.next_run = self._next_regular_run()
         self.status = "error"
-        self.last_error = error
+        # Home Assistant rejects longer states.
+        self.last_error = error[:255]
         self.detected = False
         self.warning = False
         self.confidence = 0.0
         self.raw_score = 0.0
         self.detection_count = 0
         self._notify_listeners()
+
+
+def _error_text(err: Exception) -> str:
+    """Describe a request error without addresses, which can contain camera tokens."""
+    if isinstance(err, aiohttp.InvalidURL):
+        return type(err).__name__
+    if isinstance(err, aiohttp.ClientResponseError):
+        text = f"HTTP {err.status}: {err.message}"
+    else:
+        text = str(err) or type(err).__name__
+    return re.sub(r"\S*(?:://|\?)\S*", "<address>", text)
 
 
 async def _response_error_message(response: aiohttp.ClientResponse) -> str:

@@ -32,6 +32,7 @@ from .const import (
     CONF_RUN_WITHOUT_PRINTING,
     CONF_SENSITIVITY,
     CONF_SNAPSHOT_URL,
+    CONF_STARTUP_GRACE_SECONDS,
     CONF_WARNING_THRESHOLD,
     DEFAULT_ACTIVE_PRINT_STATES,
     DEFAULT_COOLDOWN_SECONDS,
@@ -45,6 +46,7 @@ from .const import (
     DEFAULT_OBICO_AUTH_TOKEN,
     DEFAULT_OBICO_HOST,
     DEFAULT_SENSITIVITY,
+    DEFAULT_STARTUP_GRACE_SECONDS,
     DEFAULT_WARNING_THRESHOLD,
     DOMAIN,
     LIGHT_CONTROL_LEAVE_ON,
@@ -235,6 +237,24 @@ def _schema(
     )
     data_schema[
         vol.Required(
+            CONF_STARTUP_GRACE_SECONDS,
+            default=_default_value(
+                defaults,
+                CONF_STARTUP_GRACE_SECONDS,
+                DEFAULT_STARTUP_GRACE_SECONDS,
+            ),
+        )
+    ] = selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=0,
+            max=1800,
+            step=30,
+            mode="box",
+            unit_of_measurement="s",
+        )
+    )
+    data_schema[
+        vol.Required(
             CONF_SENSITIVITY,
             default=_default_value(defaults, CONF_SENSITIVITY, DEFAULT_SENSITIVITY),
         )
@@ -390,6 +410,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 CONF_OBICO_HOST: values.get(CONF_OBICO_HOST),
                 CONF_OBICO_AUTH_TOKEN: values.get(CONF_OBICO_AUTH_TOKEN),
                 CONF_DETECTION_INTERVAL: values.get(CONF_DETECTION_INTERVAL),
+                CONF_STARTUP_GRACE_SECONDS: values.get(CONF_STARTUP_GRACE_SECONDS),
                 CONF_LIGHT_CONTROL_MODE: values.get(CONF_LIGHT_CONTROL_MODE),
                 CONF_LIGHT_SETTLE_SECONDS: values.get(CONF_LIGHT_SETTLE_SECONDS),
                 CONF_SENSITIVITY: values.get(CONF_SENSITIVITY),

@@ -1,0 +1,27 @@
+name: Integration tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  home-assistant:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install Home Assistant and the test helpers
+        run: python -m pip install -r requirements_test.txt
+
+      - name: Test the integration
+        run: python -m pytest -q -n auto

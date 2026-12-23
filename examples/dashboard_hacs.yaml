@@ -60,6 +60,12 @@ cards:
               bg: 'rgba(142,142,147,.14)',
               desc: 'Waiting for an active print.'
             },
+            warming_up: {
+              label: 'Print is starting',
+              color: '#8e8e93',
+              bg: 'rgba(142,142,147,.14)',
+              desc: 'Checks begin after the quiet time at the start of a print.'
+            },
             paused: {
               label: 'Paused',
               color: '#8e8e93',
