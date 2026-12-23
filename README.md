@@ -131,8 +131,8 @@ When a print status sensor is configured, scheduled detected events are emitted
 once per active print window. A new print or resuming a paused one starts a new
 window. A lost connection or a filament change does not.
 
-Use this event for notifications. If the failure persists and keeps growing,
-`elegoo_spaghetti_detection_critical` follows; use it to pause the printer.
+Use this event for notifications. When the average reaches 1.75 times the failure
+threshold, `elegoo_spaghetti_detection_critical` fires; use it to pause the printer.
 
 `elegoo_spaghetti_detection_result` still fires for every completed check. Use
 that event for logging, dashboards, or advanced automations only; notification

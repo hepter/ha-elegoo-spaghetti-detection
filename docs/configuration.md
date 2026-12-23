@@ -102,9 +102,9 @@ This protects against printer/integration states where `print_status` remains
 
 When a `Print status sensor` is selected, scheduled detection emits at most one
 `elegoo_spaghetti_detection_detected` and one
-`elegoo_spaghetti_detection_critical` event per print. A new print or resuming a
-paused one allows new events. A lost connection, a filament change, or a change of
-only the automatic `current_status` guard does not.
+`elegoo_spaghetti_detection_critical` event per active print window. A new print or
+resuming a paused one allows new events. A lost connection, a filament change, or a
+change of only the automatic `current_status` guard does not.
 
 This is separate from the fallback guard above. The fallback guard decides
 whether scheduled detection should run. The repeated-notification guard decides
