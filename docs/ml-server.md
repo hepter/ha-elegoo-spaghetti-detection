@@ -119,7 +119,8 @@ curl "http://<server-ip>:3333/api/status"
 ```
 
 The server connects to cameras directly. Proxy settings such as `HTTP_PROXY` are
-not used, and pictures larger than 20 MB are rejected.
+not used. Pictures larger than 20 MB, more than five redirects, and compressed
+responses are rejected.
 
 When testing a camera URL by hand, URL-encode the image URL:
 
