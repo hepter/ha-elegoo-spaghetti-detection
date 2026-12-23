@@ -67,6 +67,8 @@ scheduled checks during homing or idle states where `print_status` can remain
   error sensors.
 - `binary_sensor.<prefix>_spaghetti_detected`.
 - Averages several snapshots and skips the start of a print to avoid false alarms.
+- Optional [timelapse video](docs/timelapse.md) of every print, without using the
+  camera more often.
 - Events for every result, for detected failures, and for critical failures that
   keep growing.
 - ML server web dashboard, JSON status, recent request logs, and image debug

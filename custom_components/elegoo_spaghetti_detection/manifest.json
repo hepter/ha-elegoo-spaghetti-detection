@@ -1,11 +1,17 @@
 {
   "domain": "elegoo_spaghetti_detection",
   "name": "Elegoo Spaghetti Detection",
+  "after_dependencies": [
+    "ffmpeg"
+  ],
   "codeowners": [
     "@hepter"
   ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "camera",
+    "http"
+  ],
   "documentation": "https://github.com/hepter/ha-elegoo-spaghetti-detection",
   "integration_type": "hub",
   "iot_class": "calculated",
@@ -13,4 +19,3 @@
   "requirements": [],
   "version": "1.0.0"
 }
-

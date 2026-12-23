@@ -1,3 +1,6 @@
 pytest-homeassistant-custom-component==0.13.375
 # The version Home Assistant pins; newer ones break the test fixtures.
 habluetooth==7.1.2
+# Needed by the camera integration.
+PyTurboJPEG==1.8.3
+imageio-ffmpeg==0.6.0

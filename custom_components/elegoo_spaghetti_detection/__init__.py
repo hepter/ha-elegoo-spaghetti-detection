@@ -31,6 +31,7 @@ from .const import (
     SERVICE_RESET_STATE,
     SERVICE_RUN_DETECTION,
 )
+from .http import FrameView
 from .runtime import SpaghettiDetectorRuntime
 
 LOGGER = logging.getLogger(__package__)
@@ -60,6 +61,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.data[DOMAIN].setdefault(RUNTIME_DATA, {})
     hass.data[DOMAIN].setdefault(RUNTIME_BY_DETECTOR, {})
     hass.data[DOMAIN].setdefault(RUNTIME_ML_LOCK, asyncio.Lock())
+    hass.http.register_view(FrameView(hass))
 
     async def predict_handler(call: ServiceCall) -> ServiceResponse:
         """Run the Obico ML model for a raw image URL."""
