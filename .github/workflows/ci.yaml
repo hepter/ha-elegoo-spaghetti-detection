@@ -2,8 +2,8 @@ name: CI
 
 on:
   push:
-    tags-ignore:
-      - "v*"
+    branches:
+      - main
   pull_request:
   workflow_dispatch:
 
@@ -64,3 +64,22 @@ jobs:
               with path.open("r", encoding="utf-8") as handle:
                   yaml.load(handle, Loader=Loader)
           PY
+
+  ml-server:
+    # Newer runner images no longer offer Python 3.8.
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        # Python versions of the standalone and add-on images.
+        python-version: ["3.8", "3.11"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Test the ML server
+        run: |
+          python -m pip install -r addon/rootfs/app/requirements.txt opencv-python-headless numpy pytest
+          python -m pytest tests/server -q

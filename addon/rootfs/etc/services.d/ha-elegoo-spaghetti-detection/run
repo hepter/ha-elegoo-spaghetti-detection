@@ -5,6 +5,7 @@ declare ML_API_TOKEN
 ML_API_TOKEN=$(bashio::config 'obico_api_secret')
 export ML_API_TOKEN
 export ML_USE_GPU=$(bashio::config 'use_gpu')
+export ML_MODEL_BACKEND=$(bashio::config 'model_backend' 'onnx')
 export GUNICORN_TIMEOUT=$(bashio::config 'gunicorn_timeout')
 
 cd /app

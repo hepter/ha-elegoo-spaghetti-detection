@@ -1,3 +1,2 @@
-model/*.onnx
-model/*.darknet
-
+rootfs/app/model/*.onnx
+rootfs/app/model/*.darknet
