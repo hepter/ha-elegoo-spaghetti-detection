@@ -1,28 +1,39 @@
 #!/usr/bin/env python
 from __future__ import annotations
 
-from collections import deque
+from collections import defaultdict, deque
 from datetime import datetime, timezone
+from html import escape
+from http.cookiejar import CookieJar
 import logging
 from os import environ, path
 from time import perf_counter
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import SplitResult, unquote, urljoin, urlsplit, urlunsplit
+from urllib.request import Request
 
 import cv2
 import flask
 from flask import Response, jsonify, request
 import numpy as np
-import requests
+import urllib3
+from urllib3.exceptions import HTTPError
 
-from auth import token_required
+from auth import DEFAULT_ML_API_TOKEN, ML_API_TOKEN, token_required
 from lib.detection_model import detect, load_net
 
 THRESH = float(environ.get("ML_DETECTION_BOX_THRESHOLD", "0.08"))
-REQUEST_TIMEOUT = (
-    float(environ.get("ML_IMAGE_CONNECT_TIMEOUT", "2")),
-    float(environ.get("ML_IMAGE_READ_TIMEOUT", "10")),
+REQUEST_TIMEOUT = urllib3.Timeout(
+    connect=float(environ.get("ML_IMAGE_CONNECT_TIMEOUT", "2")),
+    read=float(environ.get("ML_IMAGE_READ_TIMEOUT", "10")),
 )
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
+MAX_REDIRECTS = 5
 MAX_RECENT_REQUESTS = int(environ.get("ML_RECENT_REQUESTS", "100"))
+
+
+class ImageFetchError(Exception):
+    """The picture could not be downloaded. The message never contains the URL."""
+
 
 app = flask.Flask(__name__)
 app.config["DEBUG"] = environ.get("DEBUG") == "True"
@@ -31,6 +42,16 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 app.logger.setLevel(logging.INFO)
+
+if not ML_API_TOKEN:
+    app.logger.warning(
+        "ML_API_TOKEN is not set: anyone who can reach this port can use the server."
+    )
+elif ML_API_TOKEN == DEFAULT_ML_API_TOKEN:
+    app.logger.warning(
+        "ML_API_TOKEN is still the published default. Set a private token here and "
+        "in the Home Assistant integration."
+    )
 
 STARTED_AT = datetime.now(timezone.utc)
 RECENT_REQUESTS: deque[dict] = deque(maxlen=MAX_RECENT_REQUESTS)
@@ -46,8 +67,19 @@ def _now_iso() -> str:
 def _redact_url(raw_url: str | None) -> str | None:
     if not raw_url:
         return None
-    parsed = urlsplit(raw_url)
-    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
+    try:
+        parsed = urlsplit(raw_url)
+    except ValueError:
+        return None
+    return urlunsplit((parsed.scheme, _host(raw_url), parsed.path, "", ""))
+
+
+def _host(raw_url: str | None) -> str:
+    """Return host and port without the user name and password."""
+    try:
+        return urlsplit(raw_url or "").netloc.rpartition("@")[2]
+    except ValueError:
+        return ""
 
 
 def _record_request(entry: dict) -> None:
@@ -60,15 +92,86 @@ def _record_request(entry: dict) -> None:
         entry.get("status"),
         entry.get("detections", 0),
         entry.get("duration_ms"),
-        urlsplit(entry.get("image_url") or "").netloc,
+        _host(entry.get("image_url")),
         entry.get("error"),
     )
 
 
+def _origin(url: SplitResult) -> tuple:
+    """Return scheme, host and port."""
+    return url.scheme, url.hostname, url.port or {"http": 80, "https": 443}[url.scheme]
+
+
+def _parse_image_url(image_url: str) -> SplitResult:
+    """Split a camera URL and reject what cannot be fetched."""
+    try:
+        url = urlsplit(image_url)
+        if url.scheme in ("http", "https") and url.hostname and url.port != 0:
+            return url
+    except ValueError:
+        pass
+    raise ImageFetchError("invalid_url")
+
+
+def _download(image_url: str) -> bytes:
+    """Read a limited, never unpacked body so a camera cannot exhaust the memory.
+
+    This uses urllib3 directly: requests reads the whole body of a redirect even
+    when it does not follow it.
+    """
+    url = _parse_image_url(image_url)
+    login = None
+    if url.username is not None:
+        login = f"{unquote(url.username)}:{unquote(url.password or '')}"
+    login_origin = _origin(url)
+    # One jar per origin: a shared one could hand a session to another host.
+    cookies: defaultdict[tuple, CookieJar] = defaultdict(CookieJar)
+
+    with urllib3.PoolManager() as http:
+        for _ in range(MAX_REDIRECTS + 1):
+            headers = {"Accept-Encoding": "identity"}
+            if login is not None and _origin(url) == login_origin:
+                headers.update(urllib3.make_headers(basic_auth=login))
+            address = urlunsplit((url.scheme, _host(url.geturl()), url.path, url.query, ""))
+            cookie_request = Request(address)
+            cookies[_origin(url)].add_cookie_header(cookie_request)
+            if cookie_request.has_header("Cookie"):
+                headers["Cookie"] = cookie_request.get_header("Cookie")
+            try:
+                response = http.request(
+                    "GET",
+                    address,
+                    headers=headers,
+                    preload_content=False,
+                    decode_content=False,
+                    redirect=False,
+                    retries=False,
+                    timeout=REQUEST_TIMEOUT,
+                )
+                try:
+                    cookies[_origin(url)].extract_cookies(response, cookie_request)
+                    if redirect := response.get_redirect_location():
+                        url = _parse_image_url(urljoin(address, redirect))
+                        continue
+                    if response.status >= 400:
+                        raise ImageFetchError(f"HTTP {response.status}")
+                    encoding = response.headers.get("Content-Encoding", "identity")
+                    if encoding.lower() != "identity":
+                        # Rejected before read(), which sets up decoders in any case.
+                        raise ImageFetchError("unsupported_content_encoding")
+                    body = response.read(MAX_IMAGE_BYTES + 1, decode_content=False)
+                finally:
+                    response.close()
+            except HTTPError as err:
+                raise ImageFetchError(type(err).__name__) from err
+            if len(body) > MAX_IMAGE_BYTES:
+                raise ValueError("image_too_large")
+            return body
+    raise ImageFetchError("too_many_redirects")
+
+
 def _fetch_image(image_url: str) -> np.ndarray:
-    response = requests.get(image_url, stream=True, timeout=REQUEST_TIMEOUT)
-    response.raise_for_status()
-    img_array = np.array(bytearray(response.content), dtype=np.uint8)
+    img_array = np.frombuffer(_download(image_url), dtype=np.uint8)
     image = cv2.imdecode(img_array, -1)
     if image is None:
         raise ValueError("image_decode_failed")
@@ -103,8 +206,8 @@ def dashboard():
         f"<td>{entry.get('status', '')}</td>"
         f"<td>{entry.get('detections', 0)}</td>"
         f"<td>{entry.get('duration_ms', '')}</td>"
-        f"<td>{entry.get('error') or ''}</td>"
-        f"<td>{_redact_url(entry.get('image_url')) or ''}</td>"
+        f"<td>{escape(entry.get('error') or '')}</td>"
+        f"<td>{escape(_host(entry.get('image_url')))}</td>"
         "</tr>"
         for entry in list(RECENT_REQUESTS)[:20]
     )
@@ -130,7 +233,7 @@ def dashboard():
   <p>Health: <code>/hc/</code> | JSON status: <code>/api/status</code> | Token-protected logs: <code>/api/logs?token=&lt;token&gt;</code></p>
   <h2>Recent Requests</h2>
   <table>
-    <thead><tr><th>Time</th><th>Status</th><th>Detections</th><th>ms</th><th>Error</th><th>Image URL without token</th></tr></thead>
+    <thead><tr><th>Time</th><th>Status</th><th>Detections</th><th>ms</th><th>Error</th><th>Image host</th></tr></thead>
     <tbody>{rows}</tbody>
   </table>
 </body>
@@ -169,7 +272,7 @@ def debug_image():
                 "image_url": _redact_url(image_url),
             }
         )
-    except requests.RequestException as err:
+    except ImageFetchError as err:
         return jsonify({"ok": False, "error": "image_fetch_failed", "message": str(err)}), 502
     except ValueError as err:
         return jsonify({"ok": False, "error": str(err)}), 422
@@ -204,7 +307,7 @@ def get_p():
             }
         )
         return jsonify({"detections": detections, "duration_ms": duration_ms})
-    except requests.RequestException as err:
+    except ImageFetchError as err:
         duration_ms = round((perf_counter() - started) * 1000)
         _record_request(
             {

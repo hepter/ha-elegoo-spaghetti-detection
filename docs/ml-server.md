@@ -8,8 +8,12 @@ failure detection.
 ```bash
 git clone https://github.com/hepter/ha-elegoo-spaghetti-detection.git
 cd ha-elegoo-spaghetti-detection
-docker compose up -d
+echo "ML_API_TOKEN=$(openssl rand -hex 24)" > .env
+docker compose up -d --build
 ```
+
+Enter the token from `.env` in the integration. The image is built on your
+machine, which downloads a few gigabytes the first time.
 
 Default URL:
 
@@ -23,8 +27,20 @@ Default token:
 obico_api_secret
 ```
 
-Change `ML_API_TOKEN` before exposing this service outside a trusted local
-network.
+It is used when `.env` does not set another one. This default is public: anyone
+who can reach the port can use it to make the server fetch any URL from inside
+your network. The server logs a warning on startup while it is in use. To change
+it later, edit `.env`, run `docker compose up -d` and update the integration
+options. The connection is plain HTTP, so keep the port inside a trusted network.
+
+The image names are fully qualified, so `podman-compose up -d --build` works as well.
+
+To update an existing installation, rebuild the image:
+
+```bash
+git pull
+docker compose up -d --build
+```
 
 ## Runtime Endpoints
 
@@ -67,6 +83,21 @@ working NVIDIA runtime. Enable GPU only when Docker has working NVIDIA support:
 ML_USE_GPU=true
 ```
 
+## Model Backend
+
+Two model formats are included. Both are downloaded from the official Obico
+model release and checked against their SHA-256 when the image is built.
+
+| `ML_MODEL_BACKEND` | Notes |
+| --- | --- |
+| `onnx` | Default. Fastest option on a CPU. |
+| `darknet` | Uses the darknet weights Obico improved in December 2025. Slower on a CPU. |
+
+The two give somewhat different scores for the same picture. If you switch, watch
+a few prints before relying on automatic pause or stop. In the Home Assistant
+add-on the same setting is called `model_backend`. Earlier add-on versions always used
+darknet because the ONNX runtime was missing, so scores can change after an update.
+
 ## Logs
 
 Docker:
@@ -78,7 +109,7 @@ docker logs -f ha_elegoo_spaghetti_detection
 Recent in-app request log:
 
 ```bash
-curl "http://<server-ip>:3333/api/logs?token=obico_api_secret"
+curl -H "Authorization: Bearer <token>" "http://<server-ip>:3333/api/logs"
 ```
 
 Health and model backend:
@@ -87,10 +118,13 @@ Health and model backend:
 curl "http://<server-ip>:3333/api/status"
 ```
 
+The server connects to cameras directly. Proxy settings such as `HTTP_PROXY` are
+not used, and pictures larger than 20 MB are rejected.
+
 When testing a camera URL by hand, URL-encode the image URL:
 
 ```bash
 curl --get "http://<server-ip>:3333/debug/image" \
-  --data-urlencode "img=http://homeassistant.local:8123/api/camera_proxy/camera.example?token=..." \
-  --data-urlencode "token=obico_api_secret"
+  -H "Authorization: Bearer <token>" \
+  --data-urlencode "img=http://homeassistant.local:8123/api/camera_proxy/camera.example?token=..."
 ```

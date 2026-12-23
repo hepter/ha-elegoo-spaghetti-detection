@@ -26,12 +26,14 @@ ENV VIRTUAL_ENV=/app/venv
 ENV PATH=/app/venv/bin:$PATH
 
 RUN pip3 install --upgrade pip && \
-    pip3 install opencv_python_headless && \
+    pip3 install opencv_python_headless onnxruntime && \
     pip3 install -r requirements.txt
 
 RUN echo 'Downloading the latest failure detection AI model in Darknet format...' && \
-    wget -O model/model-weights.darknet $(cat model/model-weights.darknet.url | tr -d '\r') && \
+    wget -O model/model-weights.darknet "$(tr -d '\r' < model/model-weights.darknet.url)" && \
+    echo "$(tr -d '\r' < model/model-weights.darknet.sha256)  model/model-weights.darknet" | sha256sum -c - && \
     echo 'Downloading the latest failure detection AI model in ONNX format...' && \
-    wget -O model/model-weights.onnx $(cat model/model-weights.onnx.url | tr -d '\r')
+    wget -O model/model-weights.onnx "$(tr -d '\r' < model/model-weights.onnx.url)" && \
+    echo "$(tr -d '\r' < model/model-weights.onnx.sha256)  model/model-weights.onnx" | sha256sum -c -
 
 RUN chmod +x /etc/services.d/ha-elegoo-spaghetti-detection/run

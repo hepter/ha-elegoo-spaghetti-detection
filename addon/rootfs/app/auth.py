@@ -3,6 +3,7 @@ from functools import wraps
 
 from flask import Response, request
 
+DEFAULT_ML_API_TOKEN = "obico_api_secret"
 ML_API_TOKEN = os.environ.get("ML_API_TOKEN")
 
 

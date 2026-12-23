@@ -1,0 +1,61 @@
+name: ML server images
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "addon/**"
+      - docker-compose.yaml
+      - .github/workflows/images.yaml
+      - .github/scripts/check_ml_server.sh
+  pull_request:
+    paths:
+      - "addon/**"
+      - docker-compose.yaml
+      - .github/workflows/images.yaml
+      - .github/scripts/check_ml_server.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  standalone:
+    name: Standalone image with podman
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: podman build -t ml-server -f addon/Dockerfile.standalone.base addon
+      - name: Check a picture of a failed print
+        run: |
+          podman run -d --name ml --network host -e ML_API_TOKEN=ci-token ml-server
+          .github/scripts/check_ml_server.sh ci-token OnnxNet
+      - name: Server log
+        if: always()
+        run: podman logs ml
+
+  addon:
+    name: Add-on image
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - backend: onnx
+            net: OnnxNet
+          - backend: darknet
+            net: YoloNet
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: docker build -t addon addon
+      - name: Check a picture of a failed print
+        run: |
+          docker run -d --name ml --network host --entrypoint /app/venv/bin/gunicorn \
+            -e ML_API_TOKEN=ci-token -e ML_MODEL_BACKEND=${{ matrix.backend }} \
+            addon --bind 0.0.0.0:3333 --timeout 120 wsgi:application
+          .github/scripts/check_ml_server.sh ci-token ${{ matrix.net }}
+      - name: Server log
+        if: always()
+        run: docker logs ml
