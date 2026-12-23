@@ -5,7 +5,12 @@ from homeassistant.const import Platform
 DOMAIN = "elegoo_spaghetti_detection"
 BRAND = "Elegoo Spaghetti Detection"
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.BUTTON]
+PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.SENSOR,
+    Platform.BUTTON,
+    Platform.SWITCH,
+]
 
 CONF_INSTANCE_ID = "instance_id"
 CONF_HOME_ASSISTANT_HOST = "home_assistant_host"
@@ -20,6 +25,7 @@ CONF_LIGHT_CONTROL_MODE = "light_control_mode"
 CONF_LIGHT_SETTLE_SECONDS = "light_settle_seconds"
 CONF_DETECTION_INTERVAL = "detection_interval"
 CONF_RUN_WITHOUT_PRINTING = "run_without_printing"
+CONF_ENABLED = "scheduled_detection_enabled"
 CONF_FAILURE_THRESHOLD = "failure_threshold"
 CONF_WARNING_THRESHOLD = "warning_threshold"
 CONF_SENSITIVITY = "sensitivity"

@@ -34,6 +34,7 @@ from .const import (
     CONF_CHAMBER_LIGHT,
     CONF_COOLDOWN_SECONDS,
     CONF_DETECTION_INTERVAL,
+    CONF_ENABLED,
     CONF_FAILURE_THRESHOLD,
     CONF_HOME_ASSISTANT_HOST,
     CONF_INSTANCE_ID,
@@ -65,6 +66,9 @@ from .const import (
 )
 
 LOGGER = logging.getLogger(__name__)
+
+# A light that does not answer must not stop detection.
+LIGHT_TIMEOUT = 10
 
 
 def _parse_states(value: str | None) -> set[str]:
@@ -103,9 +107,11 @@ class SpaghettiDetectorRuntime:
         self.listeners: list[Callable[[], None]] = []
         self.unsubscribers: list[CALLBACK_TYPE] = []
 
-        self.enabled = True
+        self.enabled: bool = entry.data.get(CONF_ENABLED, True)
         self.running = False
-        self.status = "idle"
+        self._scheduled_run: asyncio.Task[dict[str, Any]] | None = None
+        self._light_turn_off: asyncio.Task[None] | None = None
+        self.status = "idle" if self.enabled else "paused"
         self.printer_state: str | None = None
         self.confidence = 0.0
         self.raw_score = 0.0
@@ -216,6 +222,7 @@ class SpaghettiDetectorRuntime:
 
     async def async_unload(self) -> None:
         """Stop scheduled detection."""
+        self._cancel_scheduled_run()
         for unsubscribe in self.unsubscribers:
             unsubscribe()
         self.unsubscribers.clear()
@@ -242,7 +249,7 @@ class SpaghettiDetectorRuntime:
         """Run detection on interval if the target is active."""
         self.next_run = now + self.detection_interval
         self._notify_listeners()
-        if self.enabled and self._should_run_scheduled():
+        if self._should_run_scheduled():
             await self.async_run_detection(manual=False)
 
     @callback
@@ -264,6 +271,8 @@ class SpaghettiDetectorRuntime:
 
     def _should_run_scheduled(self) -> bool:
         """Return if scheduled detection should run."""
+        if not self.enabled:
+            return False
         status_entity = self.data.get(CONF_PRINT_STATUS_SENSOR)
         if not status_entity:
             self.printer_state = None
@@ -329,7 +338,7 @@ class SpaghettiDetectorRuntime:
 
     def reset(self) -> None:
         """Reset detection state."""
-        self.status = "idle"
+        self.status = "idle" if self.enabled else "paused"
         self.confidence = 0.0
         self.raw_score = 0.0
         self.detection_count = 0
@@ -342,16 +351,60 @@ class SpaghettiDetectorRuntime:
         self.detected_event_sent_for_active_period = False
         self._notify_listeners()
 
+    def set_enabled(self, enabled: bool) -> None:
+        """Enable or pause scheduled detection and remember the choice."""
+        if self.enabled == enabled:
+            return
+        self.enabled = enabled
+        self.hass.config_entries.async_update_entry(
+            self.entry, data={**self.entry.data, CONF_ENABLED: enabled}
+        )
+        if not enabled:
+            self._cancel_scheduled_run()
+            self.status = "paused"
+        elif self.status == "paused":
+            self.status = "idle"
+        self._notify_listeners()
+
+    @callback
+    def _cancel_scheduled_run(self) -> None:
+        """Abort a scheduled run, wherever it is waiting."""
+        if self._scheduled_run is not None:
+            self._scheduled_run.cancel()
+            self._scheduled_run = None
+
     async def async_run_detection(self, *, manual: bool) -> dict[str, Any]:
         """Run one detection request."""
-        if self.running:
+        if self.running or self._scheduled_run is not None:
             self.status = "busy"
             self._notify_listeners()
             return self._service_result()
 
-        if not manual and not self._should_run_scheduled():
+        if manual:
+            return await self._async_detect(manual=True)
+
+        if not self._should_run_scheduled():
             return self._service_result()
 
+        # Runs in its own task, so pausing can abort it without cancelling the caller.
+        run = self.hass.async_create_task(
+            self._async_detect(manual=False),
+            f"{DOMAIN} scheduled detection",
+            eager_start=False,
+        )
+        self._scheduled_run = run
+        try:
+            await asyncio.wait({run})
+        except asyncio.CancelledError:
+            run.cancel()
+            raise
+        finally:
+            if self._scheduled_run is run:
+                self._scheduled_run = None
+        return self._service_result() if run.cancelled() else run.result()
+
+    async def _async_detect(self, *, manual: bool) -> dict[str, Any]:
+        """Take a snapshot, send it to the ML server and publish the result."""
         self.running = True
         self.status = "checking"
         self.last_run = dt_util.utcnow()
@@ -404,9 +457,14 @@ class SpaghettiDetectorRuntime:
             self._notify_listeners()
             return self._service_result()
         finally:
-            if restore_light is not None:
-                await self._async_restore_light(restore_light)
-            self.running = False
+            try:
+                if restore_light is not None:
+                    await self._async_restore_light(restore_light)
+            finally:
+                self.running = False
+                if not self.enabled:
+                    self.status = "paused"
+                    self._notify_listeners()
 
     async def _async_predict(self, image_url: str) -> dict[str, Any]:
         """Call the Obico ML API."""
@@ -444,19 +502,11 @@ class SpaghettiDetectorRuntime:
         light_entity = self.data.get(CONF_CHAMBER_LIGHT)
         if not light_entity:
             return None
+        if self._light_turn_off is not None:
+            # Left over from a cancelled run. It must not darken this snapshot.
+            await asyncio.wait({self._light_turn_off})
         state = self.hass.states.get(light_entity)
         if state is None or _normalize_state(state.state) != "off":
-            return None
-
-        try:
-            await self.hass.services.async_call(
-                "light",
-                "turn_on",
-                {"entity_id": light_entity},
-                blocking=True,
-            )
-        except HomeAssistantError as err:
-            LOGGER.warning("Could not turn on light %s: %s", light_entity, err)
             return None
 
         restore_light = (
@@ -464,11 +514,24 @@ class SpaghettiDetectorRuntime:
         )
 
         try:
+            async with asyncio.timeout(LIGHT_TIMEOUT):
+                await self.hass.services.async_call(
+                    "light",
+                    "turn_on",
+                    {"entity_id": light_entity},
+                    blocking=True,
+                )
             if self.light_settle_seconds:
                 await asyncio.sleep(self.light_settle_seconds)
+        except HomeAssistantError as err:
+            LOGGER.warning("Could not turn on light %s: %s", light_entity, err)
+            return None
+        except TimeoutError:
+            LOGGER.warning("Light %s did not answer in time", light_entity)
         except asyncio.CancelledError:
+            # The light may still be turning on, so do not trust its state here.
             if restore_light is not None:
-                await self._async_restore_light(restore_light)
+                self._start_light_turn_off(restore_light)
             raise
 
         return restore_light
@@ -476,18 +539,31 @@ class SpaghettiDetectorRuntime:
     async def _async_restore_light(self, light_entity: str) -> None:
         """Restore a light that the detector temporarily turned on."""
         state = self.hass.states.get(light_entity)
-        if state is not None and _normalize_state(state.state) == "off":
-            return
+        if state is None or _normalize_state(state.state) != "off":
+            await asyncio.wait({self._start_light_turn_off(light_entity)})
 
+    @callback
+    def _start_light_turn_off(self, light_entity: str) -> asyncio.Task[None]:
+        """Turn off the light in a task that outlives a cancelled run."""
+        self._light_turn_off = self.hass.async_create_task(
+            self._async_turn_off_light(light_entity)
+        )
+        return self._light_turn_off
+
+    async def _async_turn_off_light(self, light_entity: str) -> None:
+        """Turn off the light."""
         try:
-            await self.hass.services.async_call(
-                "light",
-                "turn_off",
-                {"entity_id": light_entity},
-                blocking=True,
-            )
+            async with asyncio.timeout(LIGHT_TIMEOUT):
+                await self.hass.services.async_call(
+                    "light",
+                    "turn_off",
+                    {"entity_id": light_entity},
+                    blocking=True,
+                )
         except HomeAssistantError as err:
             LOGGER.warning("Could not restore light %s: %s", light_entity, err)
+        except TimeoutError:
+            LOGGER.warning("Light %s did not answer in time", light_entity)
 
     def _build_image_url(self) -> str | None:
         """Build a snapshot URL for the configured camera."""
