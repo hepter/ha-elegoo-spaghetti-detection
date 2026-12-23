@@ -33,6 +33,8 @@ automations, so the same detector can be used with different printer setups.
 - [Dashboard examples](docs/dashboard.md)
 - [ML server and logs](docs/ml-server.md)
 - [Troubleshooting](docs/troubleshooting.md)
+- [Upgrading from 1.0](docs/upgrading.md)
+- [Changelog](CHANGELOG.md)
 - [HACS publishing notes](docs/HACS_PUBLISHING.md)
 
 ## How It Works

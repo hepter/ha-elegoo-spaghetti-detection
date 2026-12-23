@@ -1,6 +1,6 @@
 name: "Elegoo Spaghetti Detection Server"
 description: "Obico ML server for Elegoo spaghetti detection"
-version: "1.0.0"
+version: "1.1.0"
 slug: "ha_elegoo_spaghetti_detection_addon"
 init: false
 arch:

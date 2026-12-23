@@ -3,6 +3,19 @@
 Your detectors, entity IDs, thresholds, and intervals stay as they are. These
 things behave differently:
 
+- **Update both parts.** HACS updates only the integration. Update the add-on as well,
+  or rebuild the standalone server with `git pull` and `docker compose up -d --build`.
+  If you changed the token in `docker-compose.yaml`, move it to `.env` as
+  `ML_API_TOKEN=<token>` first, so it still matches the one in Home Assistant.
+  With `ML_USE_GPU=true`, the standalone server no longer supports the NVIDIA Tesla
+  drivers R418 and R450.
+- **The add-on switches from Darknet to the ONNX model.** Version 1.0 always fell back
+  to Darknet, because the ONNX runtime was missing. Watch the scores of the first
+  prints before you rely on automatic pausing. `model_backend: darknet` switches back,
+  with newer weights than in 1.0. The standalone server used ONNX already.
+- **The ML server is stricter with cameras.** It connects to them directly, without
+  `HTTP_PROXY` or `HTTPS_PROXY`, and rejects pictures above 20 MB, more than five
+  redirects, and compressed responses.
 - **Several snapshots decide.** `detected` fires when the average over about 12
   snapshots reaches your failure threshold, not on the first bad picture. Expect it
   up to a few minutes later, and with a `confidence` close to the threshold.

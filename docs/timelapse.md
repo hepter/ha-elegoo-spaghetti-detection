@@ -16,7 +16,8 @@ printer camera is not used more often.
   videos, usually less than 300 MB. Longer prints keep every second snapshot, then
   every fourth, and so on.
 - Pictures above 2 MB or 16 megapixels do not get into the video, and no more
-  snapshots are stored when less than 1 GB of disk space is left. Detection continues in all these cases.
+  snapshots are stored when less than 1 GB of disk space is left. Detection continues
+  in all these cases.
 
 Requirements: a print status sensor, a camera or snapshot URL that returns JPEG
 pictures, and ffmpeg, which Home Assistant OS and Container include. The ML server
