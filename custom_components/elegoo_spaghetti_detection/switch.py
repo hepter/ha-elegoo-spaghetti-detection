@@ -2,9 +2,7 @@
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import CONF_INSTANCE_ID, DOMAIN, RUNTIME_DATA
 from .entity import SpaghettiDetectorEntity
@@ -21,13 +19,13 @@ async def async_setup_entry(
     async_add_entities([DetectorEnabledSwitch(entry, runtime)])
 
 
-class DetectorEnabledSwitch(SpaghettiDetectorEntity, RestoreEntity, SwitchEntity):
+class DetectorEnabledSwitch(SpaghettiDetectorEntity, SwitchEntity):
     """Switch to pause and resume scheduled detection.
 
     Turning the switch off leaves the detector configured but stops the
     scheduled checks, so no snapshots are taken and no ML requests are sent.
     Manual actions (the Test button and the run_detection service with
-    force enabled) keep working.
+    force enabled) keep working. The choice is stored in the config entry.
     """
 
     _attr_name = "Scheduled detection"
@@ -39,12 +37,6 @@ class DetectorEnabledSwitch(SpaghettiDetectorEntity, RestoreEntity, SwitchEntity
     ) -> None:
         super().__init__(entry, runtime, "detection_enabled")
         self.entity_id = f"switch.{entry.data[CONF_INSTANCE_ID]}_detection_enabled"
-
-    async def async_added_to_hass(self) -> None:
-        """Restore the paused state after a Home Assistant restart."""
-        await super().async_added_to_hass()
-        if (last_state := await self.async_get_last_state()) is not None:
-            self.runtime.set_enabled(last_state.state == STATE_ON)
 
     @property
     def icon(self) -> str:
