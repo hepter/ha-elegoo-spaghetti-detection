@@ -33,7 +33,8 @@ you pause automatically.
 
 When a print status sensor is configured, scheduled checks send each of the two once
 per active print window to avoid repeated pause/notify loops. Without that sensor,
-each can repeat after the `Detected event cooldown`. Use
+scheduled checks run only when `Run scheduled detection without print status` is on, and
+each event can repeat after the `Detected event cooldown`. Use
 `elegoo_spaghetti_detection_result` only when you intentionally want every
 detection result, including clear and warning checks.
 
